@@ -124,7 +124,7 @@ Puede ser el mismo endpoint de existencia y costo o uno aparte. Como estos datos
 | :--- | :--- | :--- | :--- | :--- |
 | `sku` | `string` | Sí | `"PRU01"` | Código del artículo, igual al de la Fase 1 |
 | `marca` | `string` | Sí | `"MARCA PRUEBA"` | Marca del artículo |
-| `descripcionLarga` | `string` | Sí | `"ARTICULO PRUEBA, descripción comercial completa"` | Descripción comercial completa, para la tienda en línea |
+| `descripcionLarga` | `string` | Sí | `"Bombillo LED de 9 W, luz cálida"` | Descripción comercial completa, para la tienda en línea |
 | `codigoBarras` | `string` | Si existe | `"1234567890128"` | EAN-13 o UPC-A de la unidad de venta, solo dígitos |
 | `codigoBarrasCaja` | `string` | Si existe | `"11234567890125"` | Código de barras de la caja, si es distinto del de la unidad |
 | `especificaciones` | `array` | Si aplica | Ver ejemplo | Especificaciones técnicas, cada una con `nombre`, `valor` y `unidad` |
@@ -153,13 +153,17 @@ Las especificaciones dependen del tipo de artículo. El proveedor debe enviar la
   {
     "sku": "PRUEBA01",
     "marca": "MARCA PRUEBA",
-    "descripcionLarga": "ARTICULO PRUEBA, descripción comercial completa",
+    "descripcionLarga": "Bombillo LED de 9 W, luz cálida",
     "codigoBarras": "1234567890128",
     "codigoBarrasCaja": "11234567890125",
     "especificaciones": [
-      { "nombre": "Especificación numérica", "valor": "100", "unidad": "W" },
-      { "nombre": "Otra especificación numérica", "valor": "120", "unidad": "V" },
-      { "nombre": "Especificación de texto", "valor": "VALOR PRUEBA", "unidad": null }
+      { "nombre": "Potencia", "valor": "9", "unidad": "W" },
+      { "nombre": "Flujo luminoso", "valor": "806", "unidad": "lm" },
+      { "nombre": "Temperatura de color", "valor": "3000", "unidad": "K" },
+      { "nombre": "Voltaje", "valor": "120", "unidad": "V" },
+      { "nombre": "Base", "valor": "E27", "unidad": null },
+      { "nombre": "Grado de protección", "valor": "IP20", "unidad": null },
+      { "nombre": "Vida útil", "valor": "15000", "unidad": "h" }
     ],
     "peso": 0.06,
     "medidas": { "alto": 11.2, "ancho": 6.0, "largo": 6.0 },
