@@ -5,7 +5,8 @@
 2. [Cómo usa Construplaza la API](#cómo-usa-construplaza-la-api)
 3. [Requisitos generales](#requisitos-generales)
 4. [Fases del Proyecto](#-fases-del-proyecto)
-   - [Fase 1 - Consultar Existencia y Costos](#-fase-1---consultar-existencia-y-costos)
+   - [Fase 1 - Consultar Existencia, Costos y Datos del Producto](#-fase-1---consultar-existencia-costos-y-datos-del-producto)
+     - [1.1 - Datos del producto](#11---datos-del-producto)
    - [Fase 2 - Cargar Pedidos u Órdenes](#-fase-2---cargar-pedidos-u-órdenes)
      - [2.1 - Consultar el pedido por nuestra orden de compra](#21---consultar-el-pedido-por-nuestra-orden-de-compra)
      - [2.2 - Obtener Factura](#22---obtener-factura)
@@ -18,11 +19,11 @@
 
 ## Introducción
 
-Construplaza compra a sus proveedores de forma automática: valida existencias y precios contra la API del proveedor, coloca la orden de compra por API y la confirma cuando el proveedor la factura.
+Construplaza compra a sus proveedores de forma automática: valida existencias y precios contra la API del proveedor, coloca la orden de compra por API y la confirma cuando el proveedor la factura. Con la misma API mantiene al día los datos de los productos del proveedor en Odoo y en la tienda en línea, sin cargar archivos a mano.
 
 Este documento describe lo que la API del proveedor debe ofrecer para integrarse a ese proceso. La integración tiene dos fases:
 
-- **Fase 1:** consultar existencia y costos de los artículos.
+- **Fase 1:** consultar existencia, costos y datos del producto de los artículos.
 - **Fase 2:** cargar el pedido, consultarlo y obtener su factura.
 
 Las dos son necesarias para que un proveedor quede integrado.
@@ -34,6 +35,7 @@ Conocer el uso esperado ayuda al proveedor a dimensionar su API:
 | Proceso | Qué consulta | Frecuencia aproximada |
 | :--- | :--- | :--- |
 | Actualización del catálogo | Existencia y precio de los artículos homologados (Fase 1) | Varias veces al día |
+| Actualización de datos del producto | Datos de los artículos que cambiaron desde la última consulta (1.1) | Una vez al día |
 | Envío de órdenes | Existencia y precio de los artículos de cada orden (Fase 1), consulta de si el pedido ya existe (2.1) y creación del pedido (Fase 2) | Cada 15 a 20 minutos, solo si hay órdenes nuevas |
 | Confirmación de órdenes | Facturas de cada pedido enviado y todavía sin facturar (2.2) | Cada hora |
 
@@ -50,12 +52,12 @@ Las órdenes se procesan de una en una. Si la API tiene límites de solicitudes 
 
 ## 🔄 Fases del Proyecto
 
-### 🔵 Fase 1 - Consultar Existencia y Costos
+### 🔵 Fase 1 - Consultar Existencia, Costos y Datos del Producto
 
 **Descripción:**
-Consultar la existencia y el costo actualizados de los artículos, tanto para mantener el catálogo al día como para validar cada orden antes de colocarla.
+Consultar la existencia y el costo actualizados de los artículos, tanto para mantener el catálogo al día como para validar cada orden antes de colocarla. La Fase 1 incluye también los datos del producto (sección 1.1), con los que Construplaza mantiene al día Odoo y la tienda en línea.
 
-**Datos Requeridos por artículo:**
+**Existencia y costo por artículo:**
 
 | Parámetro | Tipo | Requerido | Ejemplo | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
@@ -109,6 +111,77 @@ Consultar la existencia y el costo actualizados de los artículos, tanto para ma
 **Descripción gráfica:**
 
 ![Fase 1 - Descripción](Documentacion/fase1.png)
+
+#### 1.1 - Datos del producto
+
+La información del producto que Construplaza publica en Odoo y en la tienda en línea: descripción, códigos de barras, especificaciones, medidas, imágenes y documentos. Usa el mismo `sku` de la Fase 1.
+
+Puede ser el mismo endpoint de existencia y costo o uno aparte. Como estos datos cambian poco y pesan más (imágenes y documentos), se recomienda un endpoint aparte que permita traer solo lo que cambió.
+
+**Datos del producto por artículo:**
+
+| Parámetro | Tipo | Requerido | Ejemplo | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `sku` | `string` | Sí | `"PRU01"` | Código del artículo, igual al de la Fase 1 |
+| `marca` | `string` | Sí | `"Tecnolite"` | Marca del artículo |
+| `descripcionLarga` | `string` | Sí | `"Bombillo LED A19 de 9 W, luz cálida, base E27"` | Descripción comercial completa, para la tienda en línea |
+| `codigoBarras` | `string` | Si existe | `"7501234567890"` | EAN-13 o UPC-A de la unidad de venta, solo dígitos |
+| `codigoBarrasCaja` | `string` | Si existe | `"17501234567897"` | Código de barras de la caja, si es distinto del de la unidad |
+| `especificaciones` | `array` | Si aplica | Ver ejemplo | Especificaciones técnicas, cada una con `nombre`, `valor` y `unidad` |
+| `peso` | `decimal` | Sí | `0.06` | Peso de una `unidadVenta`, en kilogramos |
+| `medidas` | `object` | Sí | `{ "alto": 11.2, "ancho": 6.0, "largo": 6.0 }` | Medidas de una `unidadVenta`, en centímetros |
+| `unidadesPorCaja` | `int` | Si aplica | `50` | Unidades que trae la caja del proveedor. Puede ser distinta de `unidadesPorEmpaque` |
+| `imagenes` | `array` | Sí | Ver ejemplo | URLs de las imágenes del producto en buena resolución, JPG o PNG. La primera es la principal |
+| `documentos` | `array` | Si existen | Ver ejemplo | Fichas técnicas, manuales y certificaciones en PDF, cada uno con `tipo` (`ficha`, `manual` o `certificacion`) y `url` |
+| `estado` | `string` | Sí | `"activo"` | `activo` o `descontinuado` |
+| `reemplazo` | `string` o `null` | Si aplica | `"PRU03"` | SKU que reemplaza al artículo descontinuado |
+| `fechaActualizacion` | `string` | Sí | `"2026-12-09T15:20:00-06:00"` | Última vez que cambió cualquiera de estos datos |
+
+**Especificaciones técnicas:**
+Las especificaciones dependen del tipo de artículo. El proveedor debe enviar las que tenga, con el nombre y la unidad siempre iguales para el mismo dato. Por ejemplo, en iluminación: potencia (W), flujo luminoso (lm), temperatura de color (K), voltaje (V), base o casquillo, grado de protección IP y vida útil (h).
+
+**Reglas:**
+- La consulta debe permitir **solo los artículos que cambiaron desde una fecha** (por ejemplo, un parámetro `desde` comparado con `fechaActualizacion`), además de **una lista de SKUs** y **el catálogo completo**, paginado si es grande.
+- Un artículo descontinuado **no desaparece de la respuesta**: sigue viniendo con `estado` en `descontinuado`, con su `reemplazo` si lo tiene, y con `activo` en `false` en la existencia y costo.
+- Las URLs de imágenes y documentos deben ser **estables y accesibles** desde los servidores de Construplaza, sin vencimiento o con la vigencia documentada. Si cambia una imagen o un documento, cambia `fechaActualizacion`.
+- El peso va en kilogramos y las medidas en centímetros. Cada especificación lleva su unidad explícita.
+
+**Ejemplo de respuesta:**
+
+```json
+[
+  {
+    "sku": "PRUEBA01",
+    "marca": "Tecnolite",
+    "descripcionLarga": "Bombillo LED A19 de 9 W, luz cálida, base E27",
+    "codigoBarras": "7501234567890",
+    "codigoBarrasCaja": "17501234567897",
+    "especificaciones": [
+      { "nombre": "Potencia", "valor": "9", "unidad": "W" },
+      { "nombre": "Flujo luminoso", "valor": "806", "unidad": "lm" },
+      { "nombre": "Temperatura de color", "valor": "3000", "unidad": "K" },
+      { "nombre": "Voltaje", "valor": "120", "unidad": "V" },
+      { "nombre": "Base", "valor": "E27", "unidad": null },
+      { "nombre": "Grado de protección", "valor": "IP20", "unidad": null },
+      { "nombre": "Vida útil", "valor": "15000", "unidad": "h" }
+    ],
+    "peso": 0.06,
+    "medidas": { "alto": 11.2, "ancho": 6.0, "largo": 6.0 },
+    "unidadesPorCaja": 50,
+    "imagenes": [
+      "https://proveedor.example.com/img/PRUEBA01-1.jpg",
+      "https://proveedor.example.com/img/PRUEBA01-2.jpg"
+    ],
+    "documentos": [
+      { "tipo": "ficha", "url": "https://proveedor.example.com/docs/PRUEBA01-ficha.pdf" },
+      { "tipo": "certificacion", "url": "https://proveedor.example.com/docs/PRUEBA01-certificado.pdf" }
+    ],
+    "estado": "activo",
+    "reemplazo": null,
+    "fechaActualizacion": "2026-12-09T15:20:00-06:00"
+  }
+]
+```
 
 ### 🔵 Fase 2 - Cargar Pedidos u Órdenes
 
@@ -274,7 +347,7 @@ El proveedor debe ofrecer un ambiente de pruebas con estas condiciones:
 
 - **No genera pedidos ni facturas reales.**
 - Tiene la **misma estructura de API** que producción, con credenciales propias.
-- Tiene **SKUs de prueba con existencia y precio**, incluidos artículos por empaque y artículos sin existencia.
+- Tiene **SKUs de prueba con existencia y precio**, incluidos artículos por empaque y artículos sin existencia, y con sus **datos del producto completos** (imágenes y documentos incluidos), además de uno descontinuado con reemplazo.
 - Permite **generar una factura de prueba** para un pedido de prueba, porque sin ella no se puede probar la confirmación.
 - Se mantiene disponible hasta terminar todas las pruebas.
 
@@ -290,10 +363,11 @@ Si el ambiente de pruebas se elige con un parámetro o encabezado, por ejemplo `
 
 Antes de pasar a producción, el proveedor debe entregar:
 
-- [ ] Documentación de los endpoints de la Fase 1, la Fase 2, 2.1 y 2.2
+- [ ] Documentación de los endpoints de la Fase 1, 1.1, la Fase 2, 2.1 y 2.2
 - [ ] Credenciales de pruebas y de producción
 - [ ] Lista de SKUs de prueba
 - [ ] Unidad de venta y empaque de los artículos que maneja
+- [ ] Especificaciones técnicas que reporta por tipo de artículo, con su nombre y unidad
 - [ ] Si reporta existencias, y por cuál bodega
 - [ ] Si el número de pedido es inmediato o asíncrono, y el tiempo esperado
 - [ ] Catálogo de errores y valores de `estado`
@@ -320,3 +394,5 @@ Esto es una propuesta de trabajo desarrollada por CONSTRUPLAZA S.A
 - 2026-11-24 - Andrei Calderón Molina - Corrección de ejemplos JSON, catálogo de errores, ortografía e índice
 
 - 2026-11-24 - Erick Abarca - Actualización a la integración actual: se quita la Fase 3; se agregan unidad de venta, empaque y bodega en la Fase 1; consulta del pedido por orden de compra, estados y varias facturas por pedido en la Fase 2; regla de reintentos por código HTTP; requisitos del ambiente de pruebas y lista de verificación
+
+- 2026-12-10 - Erick Abarca - Se agregan los datos del producto a la Fase 1 (1.1): descripción, códigos de barras, especificaciones técnicas, peso, medidas, cantidad por caja, imágenes, documentos, estado con reemplazo y fecha de actualización, a pedido de Andrei Calderón
