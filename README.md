@@ -11,11 +11,12 @@
      - [2.1 - Consultar el pedido por nuestra orden de compra](#21---consultar-el-pedido-por-nuestra-orden-de-compra)
      - [2.2 - Obtener Factura](#22---obtener-factura)
 5. [Manejo de Errores](#manejo-de-errores)
-6. [Ambiente de Pruebas](#-ambiente-de-pruebas)
-7. [Seguridad](#seguridad)
-8. [Lista de verificación para el proveedor](#lista-de-verificación-para-el-proveedor)
-9. [Autor](#autor)
-10. [Bitácora de Documentación](#bitácora-de-documentación)
+6. [Operación y cierres](#operación-y-cierres)
+7. [Ambiente de Pruebas](#-ambiente-de-pruebas)
+8. [Seguridad](#seguridad)
+9. [Lista de verificación para el proveedor](#lista-de-verificación-para-el-proveedor)
+10. [Autor](#autor)
+11. [Bitácora de Documentación](#bitácora-de-documentación)
 
 ## Introducción
 
@@ -259,6 +260,7 @@ Antes de colocar un pedido, Construplaza consulta si el proveedor ya lo tiene, p
 
 - Si la orden no existe, debe responder `404` o una lista vacía, nunca un error `500`.
 - Los valores posibles de `estado` deben estar documentados, por ejemplo `recibido`, `procesado`, `rechazado` y `anulado`. Si un pedido se rechaza o queda en revisión, `motivo` debe decir por qué.
+- El proveedor debe indicar **cuál valor de `estado` significa que el pedido ya fue procesado** y tiene `numeroPedido`. Ese campo tiene que cambiar cuando el pedido se procesa: no sirven indicadores que se queden igual antes y después.
 
 #### 2.2 - Obtener Factura
 
@@ -268,8 +270,23 @@ La facturación no es inmediata, por lo que Construplaza consulta periódicament
 | :--- | :--- | :--- |
 | `pedido` | `string` | **Requerido**. Número de pedido del proveedor o número de orden de compra de Construplaza (el proveedor indica cuál) |
 
+**Escenarios de facturación:**
+
+| Escenario | Qué factura el proveedor | Qué hace Construplaza |
+| :--- | :--- | :--- |
+| 1. Factura completa | Todas las líneas y cantidades del pedido, sin excepción | Confirma la orden de compra tal como se envió |
+| 2. Factura con menos | Una factura con menos líneas o menos cantidad que el pedido, y el resto no se va a facturar | Ajusta la orden de compra a lo facturado y la confirma |
+| 3. Facturación parcial | Varias facturas en el tiempo, cada una con parte de las líneas o parte de la cantidad | Registra cada factura y deja pendiente lo que falta hasta que se facture |
+
+Para distinguir el escenario 2 del 3, la respuesta debe traer `estado` con uno de estos valores:
+
+- `pendiente`: el pedido todavía no tiene facturas.
+- `parcial`: hay facturas y todavía falta facturar parte del pedido.
+- `facturado`: el pedido ya no va a tener más facturas. Lo que no venga facturado no se entrega.
+
 **Reglas:**
 - Un pedido puede tener **varias facturas** si se entrega por partes. La respuesta debe traerlas todas.
+- Las cantidades facturadas deben ser **múltiplo de `unidadesPorEmpaque`**, igual que al pedir. Si no lo son, Construplaza no puede confirmar la orden de forma automática.
 - El número de factura debe ser el **consecutivo de la factura electrónica** (20 dígitos).
 - Las cantidades deben venir en la misma `unidadVenta` de la Fase 1 y en el mismo SKU del pedido.
 - Un pedido todavía sin facturar no es un error: responde con la lista de facturas vacía.
@@ -279,6 +296,7 @@ La facturación no es inmediata, por lo que Construplaza consulta periódicament
 ```json
 {
   "pedido": "1020192",
+  "estado": "facturado",
   "facturas": [
     {
       "numero": "00100001010000088888",
@@ -298,6 +316,7 @@ La facturación no es inmediata, por lo que Construplaza consulta periódicament
 ```json
 {
   "pedido": "1020192",
+  "estado": "pendiente",
   "facturas": []
 }
 ```
@@ -310,10 +329,11 @@ Construplaza decide si reintenta una solicitud según el código HTTP. Por eso l
 | :--- | :--- | :--- |
 | `2xx` | Solicitud correcta | Continúa |
 | `4xx` | Error en la solicitud (datos, artículo, cantidad) | No reintenta hasta corregir la orden |
+| `401` / `403` | Credenciales inválidas o sin permiso | No reintenta hasta revisar las credenciales |
 | `409` | La orden de compra ya existe | No reintenta; consulta el pedido con 2.1 |
 | `5xx` | Falla temporal del proveedor | Reintenta más tarde |
 
-Un error de datos nunca debe responder `5xx`, porque se reintentaría sin sentido.
+Un error de datos o de credenciales nunca debe responder `5xx`, porque se reintentaría sin sentido. Un token inválido o vencido responde `401`.
 
 **Formato de Respuesta en Caso de Error:**
 
@@ -340,6 +360,10 @@ Un error de datos nunca debe responder `5xx`, porque se reintentaría sin sentid
 | `31` | El pedido no tiene el formato correcto. |
 
 Si el proveedor usa otros códigos, debe entregar su catálogo.
+
+## Operación y cierres
+
+Construplaza envía órdenes todos los días. Si el proveedor deja de procesar pedidos durante un periodo (vacaciones, inventario, mantenimiento o cambio de sistema), debe **avisar con anticipación las fechas de inicio y fin**. Así Construplaza puede pausar el envío o comprar a otro proveedor, en vez de dejar órdenes enviadas que nadie procesa.
 
 ## 🔧 Ambiente de Pruebas
 
@@ -370,7 +394,9 @@ Antes de pasar a producción, el proveedor debe entregar:
 - [ ] Especificaciones técnicas que reporta por tipo de artículo, con su nombre y unidad
 - [ ] Si reporta existencias, y por cuál bodega
 - [ ] Si el número de pedido es inmediato o asíncrono, y el tiempo esperado
-- [ ] Catálogo de errores y valores de `estado`
+- [ ] Catálogo de errores y valores de `estado`, indicando cuál significa pedido procesado
+- [ ] Si factura completo, con menos o en parcialidades (escenarios de la 2.2)
+- [ ] Calendario de cierres conocidos y cómo avisará los demás
 - [ ] Límites de solicitudes, si existen
 - [ ] Contacto técnico para incidentes
 
@@ -396,3 +422,5 @@ Esto es una propuesta de trabajo desarrollada por CONSTRUPLAZA S.A
 - 2026-11-24 - Erick Abarca - Actualización a la integración actual: se quita la Fase 3; se agregan unidad de venta, empaque y bodega en la Fase 1; consulta del pedido por orden de compra, estados y varias facturas por pedido en la Fase 2; regla de reintentos por código HTTP; requisitos del ambiente de pruebas y lista de verificación
 
 - 2026-12-10 - Erick Abarca - Se agregan los datos del producto a la Fase 1 (1.1): descripción, códigos de barras, especificaciones técnicas, peso, medidas, cantidad por caja, imágenes, documentos, estado con reemplazo y fecha de actualización, a pedido de Andrei Calderón
+
+- 2026-12-16 - Erick Abarca - Escenarios de facturación en la 2.2 (completa, con menos y parcial) con el `estado` del pedido, a pedido de Andrei Calderón; cantidades facturadas múltiplo del empaque; estado que indica pedido procesado en la 2.1; `401` para credenciales inválidas; aviso de cierres del proveedor
